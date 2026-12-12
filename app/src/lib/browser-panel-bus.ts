@@ -59,6 +59,26 @@ export function useChatConversation(agent: string): BrowserMissionContext | null
   return context?.agent === agent ? context : null;
 }
 
+/**
+ * An address to show in the built-in browser (the desktop's "Open in Timon's browser" on a link).
+ * The panel may not be mounted yet when it arrives: the address waits here until a panel that is
+ * visible, with a running browser, takes it.
+ */
+export const BROWSER_PANEL_NAVIGATE = 'timon:browser-navigate';
+let pendingBrowserUrl: string | null = null;
+
+export function requestBrowserNavigate(url: string): void {
+  pendingBrowserUrl = url;
+  window.dispatchEvent(new CustomEvent(BROWSER_PANEL_NAVIGATE));
+}
+
+/** The waiting address, once: two panels never navigate to the same link. */
+export function takePendingBrowserUrl(): string | null {
+  const url = pendingBrowserUrl;
+  pendingBrowserUrl = null;
+  return url;
+}
+
 export type BrowserPanelState = { open: boolean };
 
 export function toggleBrowserPanel(): void {
