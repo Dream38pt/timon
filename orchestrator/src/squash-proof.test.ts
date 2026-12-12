@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { evaluateMergeClose } from './code-gate.js';
-import { contentLanded } from './squash-proof.js';
+import { contentLanded, contentLandedAsync } from './squash-proof.js';
 import { deleteBranchGuarded } from './worktree.js';
 
 const root = mkdtempSync(join(tmpdir(), 'timon-squash-'));
@@ -77,6 +77,15 @@ test('work that never reached the base, and git failures, are refused', () => {
   assert.equal(contentLanded(repo, head, main), false);
   assert.equal(contentLanded(repo, 'not-a-sha', main), false);
   assert.equal(contentLanded(join(root, 'missing'), head, main), false);
+});
+
+test('the async proof used by the GC gives the same answers', async () => {
+  const repo = fixture();
+  const head = git(repo, 'rev-parse', 'task');
+  assert.equal(await contentLandedAsync(repo, head, git(repo, 'rev-parse', 'main')), false);
+  squash(repo);
+  assert.equal(await contentLandedAsync(repo, head, git(repo, 'rev-parse', 'main')), true);
+  assert.equal(await contentLandedAsync(join(root, 'missing'), head, git(repo, 'rev-parse', 'main')), false);
 });
 
 test('merge close guard: squash accepted, partial squash and unmerged refused, ancestry still accepted', () => {
