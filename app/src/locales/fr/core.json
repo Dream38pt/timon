@@ -2103,6 +2103,7 @@
       "title": "Apparence du chat",
       "flatBubbles": "Bulles unifiées (sans bordure)",
       "flatInput": "Saisie sans bordure",
+      "showTitle": "Titre de la conversation",
       "toolCalls": "Appels d'outils",
       "enterWhileWorking": "Entrée pendant que l'agent travaille",
       "enterWhileWorkingMode": {

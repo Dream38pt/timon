@@ -2103,6 +2103,7 @@
       "title": "Chat appearance",
       "flatBubbles": "Flat bubbles (no border)",
       "flatInput": "Flat input (no border)",
+      "showTitle": "Conversation title",
       "toolCalls": "Tool calls",
       "enterWhileWorking": "Enter while the agent works",
       "enterWhileWorkingMode": {

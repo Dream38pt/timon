@@ -1253,6 +1253,7 @@ export function ChatClient({
   contextPrefix,
   onMissionChange,
   onConversationShown,
+  onTitleChange,
   keepInView,
   onAgentSpoke,
   onSetupTrouble,
@@ -1307,6 +1308,9 @@ export function ChatClient({
    *  belongs to: a mission picked from the rail may be another agent's
    *  (TODO #460). An island keeps both in its params (TIM-0140). */
   onConversationShown?: (missionId: string, agent: string) => void;
+  /** The title of the conversation on screen (empty while it has none),
+   *  on every change: the island's tab names itself with it. */
+  onTitleChange?: (title: string) => void;
   /** The page's chat in a split view (`PageChat`): keeps a conversation of
    *  another agent in the page's panel, `true` when it did. The view then
    *  keeps its agent and the URL only names the mission (TIM-0140). */
@@ -2347,6 +2351,14 @@ export function ChatClient({
   const browserPanelOpen = useBrowserPanelOpen();
   const { dragging: widgetDragging, editing: layoutEditing, widgetsOf } = useWidgetHost();
   const appearance = useChatAppearance();
+  // The stored title only: a conversation nobody named yet shows no header,
+  // rather than the first line of its brief the rail falls back to.
+  const conversationTitle = useMemo(() => {
+    if (!currentMissionId) return '';
+    const row = [missions, missionPins, missionAncestors].flat().find((m) => m.id === currentMissionId);
+    return (row?.title ?? '').replace(/\s+/g, ' ').trim();
+  }, [currentMissionId, missions, missionPins, missionAncestors]);
+  useEffect(() => { onTitleChange?.(conversationTitle); }, [conversationTitle, onTitleChange]);
   // Physical order and collapse of the two columns. Collapsing a column is the
   // most useful gesture with the browser side panel open: with three columns
   // the chat no longer has the width of a real thread. Persisted by the daemon
@@ -6524,6 +6536,21 @@ export function ChatClient({
                 right: railDroitVisible && !focus ? 'var(--chat-gutter-right)' : '0px',
               }}>
               <ThreadHandles onChange={(largeur, persist) => setThreadWidth(largeur, persist)} onReset={() => setThreadWidth(null)} />
+            </div>
+          )}
+          {appearance.showTitle && conversationTitle && (
+            <div className={cn(
+              'relative z-10 flex min-w-0 shrink-0 justify-center pt-1',
+              !dense && 'mx-auto w-[calc(100%-var(--chat-pad)*2)]',
+              !dense && !larg && 'max-w-[calc(var(--chat-col,780px)+48px)]',
+            )}>
+              <h2
+                title={conversationTitle}
+                data-testid="chat-conversation-title"
+                className="min-w-0 max-w-full truncate px-3 text-center text-[12.5px] font-medium text-muted-foreground"
+              >
+                {conversationTitle}
+              </h2>
             </div>
           )}
           <div ref={scrollRef} className={cn(
