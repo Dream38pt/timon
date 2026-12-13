@@ -297,6 +297,7 @@ import { ReplyQuote } from '@/components/chat/reply-quote';
 import type { SetupAvatarRequest } from '@/components/chat/setup-avatar-card';
 import { DelegationsBar } from '@/components/chat/delegations-bar';
 import { ComposerTrays, composerTrayClass } from '@/components/chat/composer-trays';
+import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { useDelegations } from '@/hooks/use-delegations';
 import { COMPOSER_MAX_HEIGHT, fitTextarea } from '@/lib/textarea-autosize';
 import { copyToClipboard } from '@/lib/clipboard';
@@ -2390,6 +2391,11 @@ export function ChatClient({
    * Starts true: a freshly opened conversation opens at its end.
    */
   const stickToBottom = useRef(true);
+  /** Re-arms autoscroll and covers the smooth jump so it never toggles the mobile header. */
+  const jumpToLatest = useCallback(() => {
+    stickToBottom.current = true;
+    programmaticUntil.current = performance.now() + 600;
+  }, []);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -6654,6 +6660,14 @@ export function ChatClient({
             </ChatDocumentHostProvider>
             </BlockResizeContext.Provider>
           </div>
+
+          <JumpToLatest
+            key={currentMissionId ?? 'fresh'}
+            scrollRef={scrollRef}
+            followSlack={FOLLOW_SLACK}
+            onJump={jumpToLatest}
+            compact={dense}
+          />
 
           {llmProgress && <LlmSwitchProgressBar progress={llmProgress} compact={dense} />}
 

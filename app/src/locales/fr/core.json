@@ -1896,6 +1896,8 @@
     "queuedMessageNotDelivered": "Message en attente non délivré",
     "queuedMessageRetry": "HTTP {status} — il repartira au prochain tour",
     "copyMissionId": "Copier l'ID",
+    "jumpToLatest": "Revenir au dernier message",
+    "newMessagesBelow": "Nouveaux messages",
     "copyCliSessionId": "Copier l'ID de session du CLI",
     "newMissionWith": "Nouvelle mission avec",
     "renameMission": "Renommer",
