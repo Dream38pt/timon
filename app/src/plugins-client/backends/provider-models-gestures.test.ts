@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { waitUntil } from '@/lib/test-wait';
 import type { ProviderOverview } from '@/lib/provider-overview';
@@ -123,7 +124,8 @@ async function mount(start: { models: Model[]; defaultModel: string | null }) {
     onDispose: () => {},
   });
   const { ProviderPage } = await import('@/components/provider-page/provider-page');
-  const { toast } = await import('sonner');
+  // `require`, not `import()`: the components load sonner's CommonJS build, another `toast` object.
+  const { toast } = createRequire(import.meta.url)('sonner') as typeof import('sonner');
   const toasts: string[] = [];
   const originals = { info: toast.info, error: toast.error, success: toast.success };
   toast.info = ((message: string) => { toasts.push(`info: ${message}`); return 0; }) as typeof toast.info;
@@ -194,6 +196,57 @@ test('a model switch is free again as soon as the daemon took the save, and cost
     // The save's own refresh, the stream's backends_changed and both sections: one read.
     assert.equal(page.reads.length - before, 1, `one read after a save, not ${page.reads.length - before}`);
     assert.equal(page.switchOf('haiku').getAttribute('aria-checked'), 'false');
+  } finally {
+    await page.close();
+  }
+});
+
+const shownOf = (models: readonly Model[]) => models.filter((model) => !model.hidden).map((model) => model.slug);
+
+test('Hide all hides every model but the default, which it keeps and says why', async () => {
+  const page = await mount({ models: THREE, defaultModel: 'opus' });
+  try {
+    await page.click(page.button('Hide all')!);
+    await page.until(() => page.sent.length === 1, 'the save');
+    await page.settle();
+    assert.deepEqual(shownOf(page.state.models), ['opus'], 'saved, not refused');
+    assert.equal(page.state.defaultModel, 'opus');
+    assert.equal(page.count(), '1 of 3 models appear in the selector');
+    assert.deepEqual(page.toasts, ['info: Opus stays visible: it is this provider\'s default model, and the selector always offers it. Make another model the default to hide it.']);
+    assert.ok(page.button('Show all'), 'what is left to do is to show them again');
+
+    await page.click(page.button('Show all')!);
+    await page.until(() => page.sent.length === 2, 'the second save');
+    await page.settle();
+    assert.deepEqual(shownOf(page.state.models), ['opus', 'haiku', 'sonnet']);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Hide all on a search acts on what the search shows', async () => {
+  const page = await mount({ models: THREE, defaultModel: 'opus' });
+  try {
+    const search = page.section()!.querySelector('input[type="search"]') as HTMLInputElement;
+
+    // The default is among the results: the other result is hidden, the default kept.
+    await page.type(search, 'o');
+    assert.deepEqual(page.rows(), ['opus', 'sonnet']);
+    await page.click(page.button('Hide all')!);
+    await page.until(() => page.sent.length === 1, 'the save');
+    await page.settle();
+    assert.deepEqual(shownOf(page.state.models), ['opus', 'haiku'], 'a model the search hides is left alone');
+    assert.equal(page.toasts.length, 1);
+    assert.match(page.toasts[0]!, /^info: Opus stays visible/);
+
+    // The default is not among them: the action simply succeeds, nothing to say.
+    await page.type(search, 'haiku');
+    await page.click(page.button('Hide all')!);
+    await page.until(() => page.sent.length === 2, 'the second save');
+    await page.settle();
+    assert.deepEqual(shownOf(page.state.models), ['opus']);
+    assert.equal(page.toasts.length, 1, 'no message when the default was not in the way');
+    assert.ok(!page.toasts.some((line) => line.startsWith('error')));
   } finally {
     await page.close();
   }

@@ -611,6 +611,7 @@
       "saved": "Modèles enregistrés.",
       "hideAll": "Tout masquer",
       "showAll": "Tout afficher",
+      "defaultKept": "{name} reste visible : c’est le modèle par défaut de ce fournisseur, et le sélecteur le propose toujours. Choisissez un autre modèle par défaut pour le masquer.",
       "more": "Plus d’actions sur les modèles",
       "editList": "Modifier ou réorganiser la liste",
       "empty": "Aucun modèle pour l’instant. Ajoutez ceux que sert ce fournisseur.",

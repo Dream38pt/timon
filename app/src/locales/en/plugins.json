@@ -625,6 +625,7 @@
       "saved": "Models saved.",
       "hideAll": "Hide all",
       "showAll": "Show all",
+      "defaultKept": "{name} stays visible: it is this provider's default model, and the selector always offers it. Make another model the default to hide it.",
       "more": "More actions on the models",
       "editList": "Edit or reorder the list",
       "empty": "No model yet. Add the ones this provider serves.",

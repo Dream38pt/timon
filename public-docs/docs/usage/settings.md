@@ -96,8 +96,11 @@ default is turned off, launches with no explicit provider use an active one.
 Existing running missions are not stopped by this setting.
 
 Its **Models** section starts with a line such as *3 of 12 models appear in the
-selector*, with **Hide all** or **Show all** beside it, and a search field. Each
-model is a row with its label, its exact ID and a switch that shows or hides it
+selector*, with **Hide all** or **Show all** beside it, and a search field.
+**Hide all** and **Show all** act on the models the search shows, or on every
+model without a search. **Hide all** never hides the default model: it stays
+visible, with a message saying so; make another model the default to hide it.
+Each model is a row with its label, its exact ID and a switch that shows or hides it
 in the selectors, saved at once. A row's **…** menu makes it the default model,
 opens **Edit** (label, picture, context window and, for a provider you added
 yourself, how it thinks) or removes it. The line's **…** menu adds a model by
