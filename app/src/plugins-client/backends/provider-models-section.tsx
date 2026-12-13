@@ -106,8 +106,6 @@ function BackendModels({ backend, protocols, query, onQuery, searchable, titled,
       await patchBackend(backend.id, modelsPayload({ ...draft, ...next }));
       settle();
       if (success) toast.success(success);
-      await onSaved();
-      return true;
     } catch (err) {
       reset();
       toast.error(err instanceof Error ? err.message : String(err));
@@ -115,6 +113,10 @@ function BackendModels({ backend, protocols, query, onQuery, searchable, titled,
     } finally {
       setBusy(false);
     }
+    // The draft already shows what was saved: the switches are free again at
+    // once, and the lists catch up behind them.
+    void onSaved();
+    return true;
   };
 
   const saveList = async (): Promise<void> => {
