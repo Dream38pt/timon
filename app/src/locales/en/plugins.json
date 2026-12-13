@@ -775,6 +775,13 @@
       "off": "Off. Turned on, Antigravity missions can read the system keychain, and the other secrets in it.",
       "turnedOn": "Antigravity can use the system keychain.",
       "turnedOff": "Antigravity no longer uses the system keychain."
+    },
+    "antigravitySkip": {
+      "title": "Let Bypass permissions approve everything inside Antigravity (at your own risk)",
+      "on": "On: an Antigravity agent in Bypass permissions runs with agy's own approve-everything flag. Timon no longer sees its commands, so the agent's denied tools stop applying. Everything it does happens on your Google account, at your own risk: Timon is not liable for any restriction or ban.",
+      "off": "Off. Turned on, an Antigravity agent in Bypass permissions runs without any approval, on your Google account, at your own risk. Timon is not liable for any restriction or ban of that account.",
+      "turnedOn": "Bypass permissions now approves everything inside Antigravity.",
+      "turnedOff": "Antigravity asks Timon again in Bypass permissions."
     }
   },
   "providerList": {

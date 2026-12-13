@@ -761,6 +761,13 @@
       "off": "Désactivé. Activé, les missions Antigravity pourront lire le trousseau du système, et les autres secrets qu’il contient.",
       "turnedOn": "Antigravity peut utiliser le trousseau du système.",
       "turnedOff": "Antigravity n’utilise plus le trousseau du système."
+    },
+    "antigravitySkip": {
+      "title": "Laisser Contourner les permissions tout approuver dans Antigravity (à vos risques)",
+      "on": "Activé : un agent Antigravity en Contourner les permissions tourne avec le drapeau d’approbation totale d’agy. Timon ne voit plus ses commandes, donc les outils refusés de l’agent ne s’appliquent plus. Tout ce qu’il fait se passe sur votre compte Google, à vos risques : Timon n’est pas responsable d’une restriction ou d’un bannissement.",
+      "off": "Désactivé. Activé, un agent Antigravity en Contourner les permissions tourne sans aucune approbation, sur votre compte Google, à vos risques. Timon n’est pas responsable d’une restriction ou d’un bannissement de ce compte.",
+      "turnedOn": "Contourner les permissions approuve désormais tout dans Antigravity.",
+      "turnedOff": "Antigravity redemande à Timon en Contourner les permissions."
     }
   },
   "providerList": {
