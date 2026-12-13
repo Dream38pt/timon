@@ -36,7 +36,7 @@ import {
 } from './browser-profiles.js';
 import { projectOfTask, registeredProjects, resolveBrowserProject, taskIdOfSource } from './browser-project.js';
 import { resolveMissionCwd } from './mission-cwd.js';
-import { noteToolCalls, noteToolResults, projectSeriesIds, type WriteScope } from './cross-project-writes.js';
+import { noteToolCalls, noteToolResults, projectSeriesIds, writeTargetsOf, type WriteScope } from './cross-project-writes.js';
 import { markGoogleToolResults, noteGoogleToolUses } from './google-content.js';
 import { dropAgentMemory, holdAgentMemory, restoreAgentMemory } from './agent-memory-trash.js';
 import { listProjects, readRoles, writeRoles, readProjectMemory } from './projects.js';
@@ -114,7 +114,7 @@ import {
 } from './resources.js';
 import {
   fencePreflight, fenceRefusal, fenceRefusalInOutput, fenceRefusalMessage, fenceSuspicionMessage, launchFenceNeeds,
-  pathlessRefusalIn, toolResultTexts, FENCE_SETTING, type FenceRefusal, type FenceSuspicion,
+  pathlessRefusalIn, toolResultEntries, toolResultTexts, FENCE_SETTING, type FenceRefusal, type FenceSuspicion,
 } from './fence-refusal.js';
 import { getHost, type Host } from './host/index.js';
 import {
@@ -435,6 +435,8 @@ export type RunningAgent = {
   writeScope?: WriteScope | null;
   /** Fence refusals already recorded for this process, by path (`noteFenceRefusalIn`). */
   fenceRefusals?: Map<string, FenceRefusal>;
+  /** Tool calls of this process by id, to know what produced an output (`noteFenceToolCalls`). */
+  fenceToolCalls?: Map<string, { mcp: boolean; readOnly: boolean }>;
   /** A refusal naming no path was already said for this process (`noteFenceSuspicionIn`). */
   fenceSuspected?: boolean;
   /** Model requested DURING an active turn, to apply at `result`. A hot
@@ -4973,10 +4975,10 @@ function logFenceRefused(missionId: string, refusal: FenceRefusal, why: string |
  * process. Null when the launch was not fenced, or when nothing in the output
  * is a path the fence refuses and the daemon may reach (`fenceRefusalInOutput`).
  */
-function noteFenceRefusalIn(agent: RunningAgent, output: string): FenceRefusal | null {
+function noteFenceRefusalIn(agent: RunningAgent, output: string, readOnly = false): FenceRefusal | null {
   const fence = agent.fence;
   if (fence?.state !== 'fenced') return null;
-  const found = fenceRefusalInOutput(output, fence.policy);
+  const found = fenceRefusalInOutput(output, fence.policy, { readOnly });
   if (!found) return null;
   const seen = agent.fenceRefusals ?? new Map<string, FenceRefusal>();
   agent.fenceRefusals = seen;
@@ -4992,6 +4994,25 @@ function noteFenceRefusalIn(agent: RunningAgent, output: string): FenceRefusal |
   seen.set(found.path, refusal);
   logFenceRefused(agent.missionId, refusal);
   return refusal;
+}
+
+/**
+ * Remembers what each tool call of an `assistant` event is, so its result can be read
+ * accordingly: the output of an MCP tool (`mission_status` carries another mission's text) is
+ * never scanned, and a call that writes nothing cannot have been refused a write.
+ */
+function noteFenceToolCalls(agent: RunningAgent, payload: unknown): void {
+  const content = (payload as { message?: { content?: unknown } } | null)?.message?.content;
+  if (!Array.isArray(content)) return;
+  const calls = agent.fenceToolCalls ?? new Map<string, { mcp: boolean; readOnly: boolean }>();
+  agent.fenceToolCalls = calls;
+  for (const block of content as Array<{ type?: unknown; id?: unknown; name?: unknown; input?: unknown }>) {
+    if (block?.type !== 'tool_use' || typeof block.id !== 'string' || typeof block.name !== 'string') continue;
+    if (calls.size >= 200) calls.delete(calls.keys().next().value as string);
+    let readOnly = false;
+    try { readOnly = writeTargetsOf(block.name, block.input, agent.writeScope?.cwd ?? process.cwd()).length === 0; } catch { /* unknown shape: not read-only */ }
+    calls.set(block.id, { mcp: block.name.startsWith('mcp__'), readOnly });
+  }
 }
 
 /** At most this many paths refused by the fence are said per process (`noteFenceRefusalIn`). */
@@ -7569,8 +7590,13 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // right after the output that met it, instead of only when a turn bounces (TODO #1167). Outside a
   // turn a tool output is history, not something this process just met.
   if (type === 'user' && agent.turnActive && agent.fence?.state === 'fenced') {
-    for (const text of toolResultTexts(payload)) if (noteFenceRefusalIn(agent, text)) break;
+    for (const { id, text } of toolResultEntries(payload)) {
+      const call = id ? agent.fenceToolCalls?.get(id) : undefined;
+      if (call?.mcp) continue;
+      if (noteFenceRefusalIn(agent, text, call?.readOnly ?? false)) break;
+    }
   }
+  if (type === 'assistant' && agent.fence?.state === 'fenced') noteFenceToolCalls(agent, payload);
   if (type === 'result') {
     // Turn just finished. Persistent backends (claude) stay alive
     // waiting for the next user message — the mission row stays in
