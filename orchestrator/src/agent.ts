@@ -2546,7 +2546,13 @@ async function spawnMissionProcess(
     // A path of the Timon home the CLI is told to use and the fence keeps from it would only
     // come back as `Operation not permitted`, turn after turn, until the breaker sidelines the
     // backend (TIM-0159). Refused here instead, naming the fence, the path and the setting.
-    const needs = launchFenceNeeds({ cmd: backendBin, args: spec.args, env: spec.env, cwd, workspace: launch.fence.workspace }, TIMON_HOME);
+    // For isolated Claude, the storage directory names a single readable
+    // login file. Requiring access to the whole directory would reopen its history.
+    const secureDir = spec.env?.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    const fenceEnv = spawnOpts.isolateProviderSession && backendOwnerPlugin(backend.name) === 'provider-claude' && secureDir
+      ? { ...spec.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: join(secureDir, '.credentials.json') }
+      : spec.env;
+    const needs = launchFenceNeeds({ cmd: backendBin, args: spec.args, env: fenceEnv, cwd, workspace: launch.fence.workspace }, TIMON_HOME);
     const missing = fencePreflight(launch.fence.policy, needs);
     if (missing) {
       releaseFencePolicy(launch.fence);
@@ -2876,6 +2882,7 @@ async function spawnTurn(args: {
     cfg,
     missionId,
     memoryDir,
+    ...(projectMemory && process.platform === 'linux' ? { isolateProviderSession: true } : {}),
     // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
     ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
     ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),

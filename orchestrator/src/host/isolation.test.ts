@@ -314,6 +314,17 @@ test('fence: a shared agent keeps the dispatch project and its own session memor
   assert.equal(access(policy, `${agentDir}/missions/${MISSION}/memory/note.md`), 'rw');
 });
 
+test('fence: isolated Claude on Linux can read its sign-in file and write only its own provider scratch', () => {
+  const options = { projectMemoryScope: 'alpha', providerPlugin: 'provider-claude', providerProfile: 'claude' };
+  const policy = resolveFence(cfg(), fullTarget(options));
+  assert.equal(access(policy, `${TH}/backend-accounts/acc-mine/.credentials.json`), 'r');
+  assert.equal(access(policy, `${TH}/backend-accounts/acc-mine/projects/session.jsonl`), 'none');
+  assert.equal(access(policy, `${TH}/provider-runs/provider-claude/${MISSION}/projects/session.jsonl`), 'rw');
+  assert.equal(access(policy, `${TH}/provider-runs/provider-claude/other/projects/session.jsonl`), 'none');
+  const mac = resolveFence(cfg(), fullTarget({ ...options, platform: 'darwin' }));
+  assert.equal(access(mac, `${TH}/backend-accounts/acc-mine/.credentials.json`), 'rw');
+});
+
 test('fence: a read-only workspace keeps the working tree and its git directories readable only', () => {
   const writing = resolveFence(cfg(), fullTarget());
   const reading = resolveFence(cfg(), fullTarget({ workspace: 'ro' }));

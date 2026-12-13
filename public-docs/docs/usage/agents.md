@@ -312,7 +312,7 @@ Select a row to read it. Items you can change carry an **editable** badge: **Edi
 
 If several Kanban projects share a coding agent, set `"project_memory_isolation": true` in its `config.json` and leave its working folder unset so the card supplies it. Use a local backend with an active filesystem fence. Each new Kanban mission remembers the project assigned at dispatch and uses that project's Timon memory and its own session memory when it resumes. A mission without a recorded project gets only its own Timon session memory. The agent's identity and skills remain shared.
 
-This scopes Timon's memory. Provider conversation files follow the backend's own storage policy.
+On Linux, Claude Code also keeps each isolated mission's transcript in a separate folder. A resumed mission reuses that folder. This requires a registered Claude subscription. Its sign-in file is readable by the mission. If the sign-in needs renewing during a long mission, renew it on the account and resume the mission. On other platforms, Claude Code uses its existing transcript storage.
 
 ### Removing or rewriting a memory rule
 

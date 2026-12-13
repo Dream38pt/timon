@@ -451,6 +451,9 @@ const legacy = {
             args.push('--add-dir', opts.tmpDir);
         args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
+        if (opts.isolateProviderSession && (platform !== 'linux' || !account)) {
+            throw new Error('Isolated Claude sessions require a registered Claude subscription on Linux');
+        }
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but
         // not update: for a fenced launch it moves into the account's folder first (`account-keychain.js`).
         if (account && platform === 'darwin') {
@@ -464,10 +467,17 @@ const legacy = {
             if (entry && outcome !== 'none' && outcome !== 'moved') rememberAccountKeychain(account.configDir, await entry.read());
         }
         let env = account ? claudeAccountEnv(account.configDir) : claudeSpawnEnv(profile.env);
+        if (opts.isolateProviderSession && account) {
+            const scratch = await services.scratch.mission(opts);
+            // Keep the terminal's transcripts and the account's secure storage
+            // in separate directories. The mission fence opens only the login file
+            // in the latter, and only for reading.
+            env = { ...claudeAccountEnv(scratch.path), CLAUDE_SECURESTORAGE_CONFIG_DIR: account.configDir };
+        }
         // The base profile on an account is the host's own sign-in, kept by Timon in a folder of its
         // own: a long-lived token, when one is kept, still runs it, and a session the CLI kept in
         // `~/.claude` before the switch is brought along for `--resume`.
-        if (account && !profile.id.includes('@')) {
+        if (!opts.isolateProviderSession && account && !profile.id.includes('@')) {
             const value = readClaudeToken();
             if (value) env = { ...env, [CLAUDE_TOKEN_ENV]: value };
             if (opts.resumeSession) adoptSession({ dir: folderAt(account.configDir), cwd: opts.cfg.cwd, sessionId: opts.resumeSession });

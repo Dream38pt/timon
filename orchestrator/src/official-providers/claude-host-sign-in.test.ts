@@ -123,12 +123,34 @@ function hostHarness(options: { kept: boolean; token?: string; platform?: NodeJS
   return {
     root, configDir, ctx, service,
     usage: () => dialect.accountUsage!(profile as never, { force: true }),
-    launch: (resumeSession: string | null = null, missionId = `mission-host-${roots.length}`) => dialect.buildSpawn({
+    launch: (resumeSession: string | null = null, missionId = `mission-host-${roots.length}`, isolateProviderSession = false) => dialect.buildSpawn({
+      isolateProviderSession,
       agentName: 'main', systemPrompt: 'contract', message: 'ping', resumeSession, missionId,
       cfg: { cwd: root, permission_mode: 'auto', mcp_servers: [] },
     } as never, profile as never),
   };
 }
+
+test('isolated Claude missions keep distinct transcript folders and reuse them on resume', async () => {
+  const harness = hostHarness({ kept: true });
+  const [first, second] = await Promise.all([
+    harness.launch(null, 'mission-first', true),
+    harness.launch(null, 'mission-second', true),
+  ]);
+  const resumed = await harness.launch('session-first', 'mission-first', true);
+  assert.ok(first.env?.CLAUDE_CONFIG_DIR);
+  assert.ok(second.env?.CLAUDE_CONFIG_DIR);
+  assert.notEqual(first.env.CLAUDE_CONFIG_DIR, second.env.CLAUDE_CONFIG_DIR);
+  assert.notEqual(first.env.CLAUDE_CONFIG_DIR, harness.configDir);
+  assert.equal(first.env.CLAUDE_SECURESTORAGE_CONFIG_DIR, harness.configDir);
+  assert.equal(resumed.env?.CLAUDE_CONFIG_DIR, first.env.CLAUDE_CONFIG_DIR);
+  assert.deepEqual(resumed.args.slice(resumed.args.indexOf('--resume'), resumed.args.indexOf('--resume') + 2), ['--resume', 'session-first']);
+});
+
+test('isolated Claude missions require a registered account', async () => {
+  const harness = hostHarness({ kept: false });
+  await assert.rejects(harness.launch(null, 'mission-unregistered', true), /require a registered Claude subscription/);
+});
 
 test('kept by Timon: the CLI runs on Timon\'s folder, never on ~/.claude, with no inherited token', async () => {
   const harness = hostHarness({ kept: true });

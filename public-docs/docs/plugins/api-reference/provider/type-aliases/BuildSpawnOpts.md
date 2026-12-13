@@ -51,6 +51,14 @@ Optional image attachments for the first turn.
 
 ***
 
+### isolateProviderSession?
+
+> `optional` **isolateProviderSession?**: `boolean`
+
+This mission keeps its provider session in a mission-owned directory.
+
+***
+
 ### memoryDir?
 
 > `optional` **memoryDir?**: `string`
