@@ -68,6 +68,7 @@ import { setAcpFenceSource } from './backends/acp/provider.js';
 import type { FenceTarget } from './host/isolation.js';
 import { journalDirectSkillReads } from './skill-reads.js';
 import { clearToolLoop, noteToolLoop, toolLoopWarning } from './tool-loop-guard.js';
+import { clearUsage, noteSteps, noteTokens, usageWarning, type UsageTrip } from './usage-guard.js';
 import {
   getBackend, backendMetadata, assertBackendEnabled, backendForModel, catalogBackend, catalogClaimsModel, asBackendName,
   ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
@@ -407,9 +408,11 @@ export type RunningAgent = {
    *      included → `failed`, with the cause observed on the stream
    *    - 'loop': the tool loop breaker (`tool-loop-guard.ts`) → `failed`,
    *      cause `tool_loop` (not replayed: it would loop again)
+   *    - 'step_limit' / 'token_budget': the opt-in ceilings (`usage-guard.ts`) →
+   *      `failed`, causes `step_limit` / `token_budget` (not replayed)
    *  undefined = unsolicited exit → fall back to the exit code (exit 0
    *  = completed, ≠ 0 = crash → failed). */
-  terminationIntent?: 'idle' | 'hung' | 'budget' | 'stopped' | 'interrupted' | 'bounced' | 'loop';
+  terminationIntent?: 'idle' | 'hung' | 'budget' | 'stopped' | 'interrupted' | 'bounced' | 'loop' | 'step_limit' | 'token_budget';
   /** The CLI process itself (the spawned pid, except behind a Windows
    *  `.cmd` shim) and its direct children once its MCP servers were up. What
    *  appears under the CLI after that is work the mission started (cf.
@@ -3179,7 +3182,7 @@ async function spawnTurn(args: {
       const intent = agent.terminationIntent;
       const status: 'completed' | 'failed' | 'terminated' =
         intent === 'idle' || intent === 'stopped' || intent === 'interrupted' ? 'terminated'
-          : intent === 'hung' || intent === 'budget' || intent === 'bounced' || intent === 'loop' ? 'failed'
+          : intent === 'hung' || intent === 'budget' || intent === 'bounced' || intent === 'loop' || intent === 'step_limit' || intent === 'token_budget' ? 'failed'
             : failed ? 'failed' : 'completed';
       // Death cause, on the same grid as the status above:
       //  - completed           → none (clean end, the task isn't
@@ -3207,6 +3210,8 @@ async function spawnTurn(args: {
           : intent === 'hung' ? 'timeout'
           : intent === 'budget' ? 'turn_budget'
           : intent === 'loop' ? 'tool_loop'
+          : intent === 'step_limit' ? 'step_limit'
+          : intent === 'token_budget' ? 'token_budget'
             // `interrupted` before `idle`/`stopped`: the human gesture must
             // stay legible on the Kanban, and it's not replayable.
             : intent === 'interrupted' ? 'stopped'
@@ -3272,6 +3277,7 @@ async function spawnTurn(args: {
 function endMissionLeftovers(missionId: string, exited: RunningAgent): void {
   // The mission is over for good: so are the counts of its tool loop breaker.
   clearToolLoop(missionId);
+  clearUsage(missionId);
   if (!exited.leftoverMark) return;
   const prefix = missionMarkPrefix(missionId);
   const liveMark = () => running.get(missionId)?.leftoverMark;
@@ -7136,6 +7142,24 @@ function guardToolLoop(agent: RunningAgent, type: string, payload: unknown): voi
 }
 
 /**
+ * The opt-in ceilings of `usage-guard.ts`, on the same pattern as the tool loop
+ * breaker: a warning steered into the running turn at 80 %, the stop at 100 %.
+ */
+function guardUsage(agent: RunningAgent, trip: UsageTrip | null): void {
+  if (!trip || agent.terminationIntent || agent.switching) return;
+  const label = `[usage-guard] mission ${agent.missionId.slice(0, 8)} (${agent.agentName}) ${trip.kind} ${trip.used}/${trip.limit}`;
+  if (trip.verdict === 'warn') {
+    console.warn(`${label} → warned`);
+    void steerMission(agent.missionId, usageWarning(trip), { kind: 'system', from: 'orchestrator', mission_id: agent.missionId })
+      .catch((err: unknown) => console.warn(`[usage-guard] could not warn mission ${agent.missionId.slice(0, 8)}: ${(err as Error).message}`));
+    return;
+  }
+  console.warn(`${label} → SIGTERM`);
+  agent.terminationIntent = trip.kind === 'steps' ? 'step_limit' : 'token_budget';
+  try { agent.handle.kill('SIGTERM'); } catch { /* already dead */ }
+}
+
+/**
  * Tool uses an ACP agent (or pi) asks about: the mission's permission mode
  * answers first, as it does for claude's `timon_ask` MCP on
  * `POST /api/permissions/request` (`permissionModeVerdict`): `bypassPermissions`
@@ -7540,6 +7564,11 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // on: the 30-day retention and a disconnect erase them by that mark.
   if (type === 'assistant') noteGoogleToolUses(agent.missionId, payload);
   else if (type === 'user') stored = markGoogleToolResults(agent.missionId, stored);
+  // What the previous `result` saved, read before this one replaces it (token budget baseline).
+  const tokenBudget = settingNum('TIMON_MISSION_TOKEN_BUDGET');
+  const prior = type === 'result' && tokenBudget > 0 ? dbApi.getMission(agent.missionId) : undefined;
+  const priorTokensIn = prior?.tokens_in ?? 0;
+  const priorTokensOut = prior?.tokens_out ?? 0;
   const row = type === 'assistant' || type === 'result' ? db.transaction(() => {
     // Keep the journal and the mission total together if the daemon stops mid-write.
     const event = dbApi.insertEvent(agent.missionId, type, stored);
@@ -7565,6 +7594,18 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   if (type === 'assistant') noteToolCalls(agent.missionId, agent.writeScope ?? null, payload);
   else if (type === 'user') noteToolResults(agent.missionId, payload);
   if (type === 'assistant' || type === 'user') guardToolLoop(agent, type, payload);
+  guardUsage(agent, noteSteps(agent.missionId, type, payload, settingNum('TIMON_MAX_STEPS_PER_TURN')));
+  if (type === 'result') {
+    // Codex counts its session's tokens from the start, the others count the turn. The figures saved at
+    // the previous result stand in as the baseline of a Codex mission whose counts were lost to a restart.
+    const usage = (payload as { usage?: { input_tokens?: number; output_tokens?: number } } | null)?.usage;
+    if (tokenBudget > 0 && usage) {
+      guardUsage(agent, noteTokens(agent.missionId, usage, tokenBudget, {
+        cumulative: agent.backend.name === 'codex',
+        baseline: { input: priorTokensIn, output: priorTokensOut },
+      }));
+    }
+  }
   // A path the fence refused, in what a tool printed: the turn goes on, but the thread names the fence
   // right after the output that met it, instead of only when a turn bounces (TODO #1167). Outside a
   // turn a tool output is history, not something this process just met.
