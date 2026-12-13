@@ -41,6 +41,8 @@ const NOW = Date.now();
 const c = (input: number, output: number, cacheRead = 0, cacheCreation = 0) =>
   ({ input, output, cacheRead, cacheCreation });
 const res = (at: number, usage: ReturnType<typeof c> | null) => ({ kind: 'result' as const, at, usage });
+/** A result marked `usage_scope: 'session'`, as the Codex provider writes it. */
+const cum = (at: number, usage: ReturnType<typeof c>) => ({ kind: 'result' as const, at, usage, cumulative: true });
 
 test('per-turn backends are summed, the cache is kept apart', () => {
   const into = new Map<string, Tokens>();
@@ -54,7 +56,7 @@ test('a Codex session reports cumulative counters: the turns are their differenc
   const into = new Map<string, Tokens>();
   // 1000, 2500, 2600 cumulative = 1000 + 1500 + 100 of their own.
   foldMissionUsage('codex', [
-    res(NOW - 3, c(1000, 100, 400)), res(NOW - 2, c(2500, 250, 1200)), res(NOW - 1, c(2600, 260, 1300)),
+    cum(NOW - 3, c(1000, 100, 400)), cum(NOW - 2, c(2500, 250, 1200)), cum(NOW - 1, c(2600, 260, 1300)),
   ], 0, NOW, into);
   assert.deepEqual(into.get('codex'), {
     input_tokens: 2600, output_tokens: 260, cache_read_tokens: 1300, cache_creation_tokens: 0, turns: 3,
@@ -63,13 +65,13 @@ test('a Codex session reports cumulative counters: the turns are their differenc
 
 test('a Codex counter that goes down is a new session: its value is the turn', () => {
   const into = new Map<string, Tokens>();
-  foldMissionUsage('codex', [res(NOW - 3, c(5000, 500)), res(NOW - 2, c(800, 80))], 0, NOW, into);
+  foldMissionUsage('codex', [cum(NOW - 3, c(5000, 500)), cum(NOW - 2, c(800, 80))], 0, NOW, into);
   assert.equal(into.get('codex')?.input_tokens, 5800);
 });
 
 test('the result before the period is the baseline of the first one inside it', () => {
   const into = new Map<string, Tokens>();
-  foldMissionUsage('codex', [res(NOW - 10 * DAY, c(9000, 900)), res(NOW - DAY, c(9500, 950))], NOW - 7 * DAY, NOW, into);
+  foldMissionUsage('codex', [cum(NOW - 10 * DAY, c(9000, 900)), cum(NOW - DAY, c(9500, 950))], NOW - 7 * DAY, NOW, into);
   assert.equal(into.get('codex')?.input_tokens, 500);
   assert.equal(into.get('codex')?.turns, 1);
 });
@@ -79,11 +81,17 @@ test('a backend switch moves the next turns to the new instance and restarts the
   foldMissionUsage('claude@acc1', [
     res(NOW - 4, c(100, 10)),
     { kind: 'switch', backend: 'codex' },
-    res(NOW - 3, c(7000, 70)),
-    res(NOW - 2, c(7500, 90)),
+    cum(NOW - 3, c(7000, 70)),
+    cum(NOW - 2, c(7500, 90)),
   ], 0, NOW, into);
   assert.equal(into.get('claude@acc1')?.input_tokens, 100);
   assert.equal(into.get('codex')?.input_tokens, 7500);
+});
+
+test('an unmarked result is a turn of its own, whatever the backend', () => {
+  const into = new Map<string, Tokens>();
+  foldMissionUsage('codex', [res(NOW - 3, c(1000, 100)), res(NOW - 2, c(2500, 250))], 0, NOW, into);
+  assert.equal(into.get('codex')?.input_tokens, 3500);
 });
 
 test('a result with no usage counts nothing', () => {
@@ -95,12 +103,12 @@ test('a result with no usage counts nothing', () => {
 createProject('lib', { name: 'Library' });
 createProject('other', { name: 'Other' });
 
-function mission(id: string, project: string, backend: string, usages: { at: number; backend?: string; tokens: Record<string, number> }[]): void {
+function mission(id: string, project: string, backend: string, usages: { at: number; backend?: string; scope?: string; tokens: Record<string, number> }[]): void {
   dbApi.createTask(`task-${id}`, `t ${id}`, 'worker', { project });
   dbApi.createMission(id, 'worker', 'work');
   db.prepare(`UPDATE missions SET task_id = ?, backend_override = ? WHERE id = ?`).run(`task-${id}`, backend, id);
   for (const u of usages) {
-    const row = dbApi.insertEvent(id, 'result', { type: 'result', usage: u.tokens });
+    const row = dbApi.insertEvent(id, 'result', { type: 'result', usage: u.tokens, ...(u.scope ? { usage_scope: u.scope } : {}) });
     db.prepare(`UPDATE events SET timestamp = ? WHERE id = ?`).run(u.at, row.id);
   }
 }
@@ -110,8 +118,8 @@ mission('m-claude', 'lib', 'claude', [
   { at: NOW - DAY, tokens: { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 4000 } },
 ]);
 mission('m-codex', 'lib', 'codex', [
-  { at: NOW - 2 * DAY, tokens: { input_tokens: 1000, output_tokens: 100 } },
-  { at: NOW - DAY, tokens: { input_tokens: 1800, output_tokens: 150 } },
+  { at: NOW - 2 * DAY, scope: 'session', tokens: { input_tokens: 1000, output_tokens: 100 } },
+  { at: NOW - DAY, scope: 'session', tokens: { input_tokens: 1800, output_tokens: 150 } },
 ]);
 mission('m-other', 'other', 'claude', [{ at: NOW - DAY, tokens: { input_tokens: 5, output_tokens: 5 } }]);
 

@@ -9,17 +9,16 @@
  *
  * Two shapes of `usage` exist. Most backends report a turn's own tokens; Codex
  * reports a figure that is cumulative for the session (see ai-timon/timon#445),
- * so a plain sum inflates it many times over. For those backends a turn is the
- * difference with the previous result of the same session.
+ * so a plain sum inflates it many times over. Such a provider marks its result
+ * with `usage_scope: 'session'` (the core never guesses it from the name); for
+ * those results a turn is the difference with the previous result of the same
+ * session. Results stored before the mark existed are counted as reported.
  */
 import { db } from './db.js';
 import { loadConfig } from './agent.js';
 import { getBackendAccount } from './backends/accounts.js';
 import { defaultBackendName } from './backends/index.js';
 import { splitBackendInstance } from './backends/instance-id.js';
-
-/** Backends whose `result.usage` counts the whole session, not the turn. */
-const CUMULATIVE_USAGE_BACKENDS: ReadonlySet<string> = new Set(['codex']);
 
 export type UsageTokens = {
   input_tokens: number;
@@ -53,7 +52,7 @@ type Counters = { input: number; output: number; cacheRead: number; cacheCreatio
 /** One step of a mission's history, in event order. */
 export type UsageStep =
   | { kind: 'switch'; backend: string }
-  | { kind: 'result'; at: number; usage: Counters | null };
+  | { kind: 'result'; at: number; usage: Counters | null; /** `usage_scope: 'session'`: counted from the session's start. */ cumulative?: boolean };
 
 function emptyTokens(): UsageTokens {
   return { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, turns: 0 };
@@ -103,7 +102,7 @@ export function foldMissionUsage(
       continue;
     }
     if (!step.usage) continue;
-    const cumulative = CUMULATIVE_USAGE_BACKENDS.has(splitBackendInstance(backend).backend);
+    const cumulative = step.cumulative === true;
     const turn = cumulative ? turnOf(step.usage, previous) : step.usage;
     if (cumulative) previous = step.usage;
     if (step.at < since || step.at > until) continue;
@@ -123,6 +122,7 @@ type EventRow = {
   timestamp: number;
   tin: unknown; tout: unknown; tread: unknown; tmake: unknown;
   usage: string | null;
+  scope: unknown;
   backend: string | null;
   previous_backend: string | null;
 };
@@ -140,6 +140,7 @@ const eventsStmt = db.prepare(
           json_extract(payload, '$.usage.cache_read_input_tokens') AS tread,
           json_extract(payload, '$.usage.cache_creation_input_tokens') AS tmake,
           json_type(payload, '$.usage') AS usage,
+          json_extract(payload, '$.usage_scope') AS scope,
           json_extract(payload, '$.backend') AS backend,
           json_extract(payload, '$.previous_backend') AS previous_backend
      FROM events
@@ -164,6 +165,7 @@ function stepsOf(events: readonly EventRow[]): UsageStep[] {
         usage: e.usage === 'object'
           ? { input: count(e.tin), output: count(e.tout), cacheRead: count(e.tread), cacheCreation: count(e.tmake) }
           : null,
+        cumulative: e.scope === 'session',
       });
     }
   }

@@ -56,7 +56,7 @@ timon project usage PROJECT_SLUG --since 7d
 timon project usage PROJECT_SLUG --since 24h --json
 ```
 
-`--since` takes a duration (`30m`, `12h`, `7d`, `2w`), a date or an epoch in milliseconds, and defaults to 7 days. The figure adds up the turns of the missions that ran the project's tasks; a conversation opened outside the project's Kanban is not counted. Codex reports its tokens cumulatively for a session, so Timon counts the difference between two turns of the same session, not their sum. Cache tokens are listed apart. It is a count of tokens, not a share of your subscription's quota.
+`--since` takes a duration (`30m`, `12h`, `7d`, `2w`), a date or an epoch in milliseconds, and defaults to 7 days. The figure adds up the turns of the missions that ran the project's tasks; a conversation opened outside the project's Kanban is not counted. Codex reports its tokens cumulatively for a session, so Timon counts the difference between two turns of the same session, not their sum. Codex turns recorded before this version are counted as reported, so a period that reaches back before the update can overstate them. Cache tokens are listed apart. It is a count of tokens, not a share of your subscription's quota.
 
 To assign an existing agent to a role:
 
