@@ -37,6 +37,7 @@ import { normalizeAgentName } from '../../agent-name.js';
 import { agentDisplayNameRefusal, checkAgentDisplayName, type AgentDisplayNameRefusal } from '../../agent-display-name.js';
 import { normalizeAgentNameParam } from '../../agent-name-param.js';
 import { buildInjections } from '../../prompt-injections.js';
+import { missionProjectMemory } from '../../mission-project-memory.js';
 import { chooseMainAgent, mainAgentName, mainSeatRemovalRefusal, mainSeatState, renameAgentKeepingSeat } from '../../main-agent.js';
 import { missionLiveness, type MissionLiveness } from '../../mission-liveness.js';
 import { checkReportsTo, patchDropsReportsTo } from '../../reports-to.js';
@@ -1014,6 +1015,10 @@ export function registerRoutes(app: express.IRouter): void {
   const injectionsQuery = z.object({ mission_text: z.string().max(4000).optional(), mission_id: z.string().max(128).optional() }).strict();
   app.get('/api/agents/:name/injections', (req, res) => {
     if (!req.auth) { res.status(401).json({ error: 'unauthorized' }); return; }
+    if (missionProjectMemory(req.auth.missionId)) {
+      res.status(403).json(apiError('memory_project_scope', 'Project-isolated missions cannot inspect prompt previews'));
+      return;
+    }
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     const query = injectionsQuery.safeParse(req.query);
     if (!query.success) { res.status(400).json(apiError('invalid_query', 'Invalid query')); return; }

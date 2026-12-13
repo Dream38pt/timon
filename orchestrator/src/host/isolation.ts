@@ -428,6 +428,8 @@ export type FenceTarget = {
   agent?: string | undefined;
   /** Project slug: its shared memory and attachments readable. */
   project?: string | undefined;
+  /** Project memory from a trusted dispatch snapshot (null allows session memory only). */
+  projectMemoryScope?: string | null | undefined;
   /** Backend account of the mission (`backend-accounts/<id>`): the only account it sees. */
   account?: string | undefined;
   /** Provider plugin holding the mission's scratch folder (`provider-runs/<plugin>/<mission>`). */
@@ -906,18 +908,18 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
   if (plugin) grant(providerSharedCacheDir(timonHome, plugin), 'rw', 'own');
   if (plugin && profile) grant(inTimon('provider-cache', plugin, PROVIDER_PROFILES, profile), 'rw', 'own');
   if (account) grant(inTimon('backend-accounts', account), 'rw', 'own');
+  const projectMemory = target.projectMemoryScope !== undefined;
   if (agent) {
-    // Writable and executable: `npx` runs the package it installed there.
-    grant(agentPackageCacheDir(timonHome, agent), 'rw', 'own');
+    if (!projectMemory) grant(agentPackageCacheDir(timonHome, agent), 'rw', 'own');
     grant(inTimon('agents', agent), 'ro', 'own');
-    grant(inTimon('agents', agent, 'memory'), 'rw', 'own-memory');
+    if (!projectMemory) grant(inTimon('agents', agent, 'memory'), 'rw', 'own-memory');
     if (missionId) grant(inTimon('agents', agent, 'missions', missionId, 'memory'), 'rw', 'own-memory');
   }
   grant(inTimon('skills'), 'ro', 'own');
-  if (project) {
-    grant(inTimon('projects', project, 'memory'), 'ro', 'own');
-    grant(inTimon('uploads', 'projects', project), 'ro', 'own');
-  }
+  const memoryProject = projectMemory
+    ? segment('memory project slug', target.projectMemoryScope ?? undefined) : project;
+  if (memoryProject) grant(inTimon('projects', memoryProject, 'memory'), 'ro', 'own');
+  if (project) grant(inTimon('uploads', 'projects', project), 'ro', 'own');
   // Handed-over files come from a read-only zone; a writable one holds other missions' folders.
   const handedFile = (folded: string): string | null => {
     const first = relative(foldedHome, folded).split(sep)[0] ?? '';
@@ -1024,6 +1026,12 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
     // choice); a grant deeper down reopens only itself.
     if (rw.has(path) || ro.has(path)) continue;
     deny.add(path);
+  }
+  if (projectMemory && agent) {
+    // The profile directory is readable for identity docs; hide its memory and
+    // session tree explicitly. The narrower grant below missions is this turn's own memory.
+    deny.add(inTimon('agents', agent, 'memory'));
+    deny.add(inTimon('agents', agent, 'missions'));
   }
   deny.add(timonHome);
   deny.add(lexicalHome);

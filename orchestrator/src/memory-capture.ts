@@ -1,3 +1,4 @@
+import { missionProjectMemory } from './mission-project-memory.js';
 /**
  * Fact capture at the end of a mission (mechanism 2/3 of the self-learning
  * memory system). On each `mission_complete` (completed OR failed), extracts
@@ -106,7 +107,9 @@ export function missionWorthCapturing(missionId: string): boolean {
 }
 
 async function captureMission(missionId: string): Promise<void> {
-  if (!missionWorthCapturing(missionId)) return;
+  // Project-isolated missions write project rules explicitly. Do not send their
+  // transcripts through the legacy cross-project capture and synthesis pipeline.
+  if (missionProjectMemory(missionId) || !missionWorthCapturing(missionId)) return;
   const mission = dbApi.getMission(missionId);
   if (!mission) return;
   const agent = mission.agent_name;

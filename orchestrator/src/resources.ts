@@ -615,8 +615,10 @@ function prepareFencedFolders(target: FenceTarget): { tmpDir: string | null; pac
     const agentDir = join(target.timonHome, 'agents', target.agent);
     if (existsSync(agentDir)) {
       make(join(agentDir, 'memory'));
-      const cache = agentPackageCacheDir(target.timonHome, target.agent);
-      if (make(cache)) packageCacheDir = cache;
+      const cache = target.projectMemoryScope !== undefined
+        ? (tmpDir ? join(tmpDir, 'package-cache') : null)
+        : agentPackageCacheDir(target.timonHome, target.agent);
+      if (cache && make(cache)) packageCacheDir = cache;
     }
   }
   return { tmpDir, packageCacheDir };

@@ -21,6 +21,7 @@ import { editMemoryRule, memoryOverview, removeMemoryRule, searchMemoryHits } fr
 import { runSynthesisNow } from '../../memory-synthesize.js';
 import { deleteProjectMemory, listProjectMemory, readProjectMemory, writeProjectMemory } from '../../projects.js';
 import { apiError } from '../../api-error.js';
+import { missionProjectMemory } from '../../mission-project-memory.js';
 
 /**
  * SECU-USERS U-2: agent memory, docs and learnings are secret-bearing
@@ -81,6 +82,26 @@ function requestActor(req: Request): { kind: string; id: string | null } {
 }
 
 export function registerRoutes(app: Router): void {
+  const refused = (res: Response) => res.status(403).json(apiError('memory_project_scope', 'This mission can only access the memory of its Kanban project'));
+  app.use(['/api/agents/:name/memory', '/api/agents/:name/learnings'], (req, res, next) => {
+    if (missionProjectMemory(req.auth?.missionId)) { refused(res); return; }
+    next();
+  });
+  app.use('/api/projects/:slug/memory', (req, res, next) => {
+    const scoped = missionProjectMemory(req.auth?.missionId);
+    if (scoped && (scoped.project !== req.params.slug || req.method !== 'GET')) { refused(res); return; }
+    next();
+  });
+  app.use('/api/memory', (req, res, next) => {
+    const scoped = missionProjectMemory(req.auth?.missionId);
+    if (!scoped) { next(); return; }
+    const project = scoped.project;
+    const readsProjectRules = req.method === 'GET' && (req.path === '/search' || req.path === '/rules');
+    const addsProjectRule = req.method === 'POST' && req.path === '/rules' &&
+      req.body?.scope === 'project' && req.body?.project === project;
+    if (project && (readsProjectRules || addsProjectRule)) { next(); return; }
+    refused(res);
+  });
   // The writer of an agent, for the `agent_*` events its write causes.
   app.use('/api/agents', recordWriteOrigin);
   normalizeAgentNameParam(app);
@@ -249,6 +270,11 @@ export function registerRoutes(app: Router): void {
 
   app.get('/api/memory/rules', (req, res) => {
     try {
+      const scoped = missionProjectMemory(req.auth?.missionId);
+      if (scoped?.project) {
+        res.json({ rules: dbApi.listRules({ scope: 'project', project: scoped.project }) });
+        return;
+      }
       const opts: Parameters<typeof dbApi.listRules>[0] = {};
       if (typeof req.query.scope === 'string' && req.query.scope) opts.scope = req.query.scope;
       if (typeof req.query.project === 'string' && req.query.project) opts.project = req.query.project;
@@ -307,6 +333,14 @@ export function registerRoutes(app: Router): void {
 
   app.get('/api/memory/search', (req, res) => {
     try {
+      const scoped = missionProjectMemory(req.auth?.missionId);
+      if (scoped?.project) {
+        const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+        const rules = q ? dbApi.searchRules(q, { project: scoped.project }) : [];
+        const hits = rules.map((rule) => ({ scope: rule.scope, id: rule.id, file: null, kind: rule.kind, text: rule.text }));
+        res.json({ q, count: hits.length, hits });
+        return;
+      }
       res.json(searchMemoryHits(String((req.query.q as string) ?? '')));
     } catch (err) {
       res.status(500).json(apiError('memory_search_failed', (err as Error).message, { detail: (err as Error).message }));

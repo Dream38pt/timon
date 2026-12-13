@@ -25,6 +25,7 @@ import { createDelegationHandler } from '../../mission-delegation.js';
 import { messageOrigin } from '../../message-origin.js';
 import { missionLiveness } from '../../mission-liveness.js';
 import { MISSION_VIEWS, parseMissionView } from '../../mission-events-view.js';
+import { missionProjectMemory } from '../../mission-project-memory.js';
 import { ServerTiming, sendTimedJson } from '../../server-timing.js';
 import { isDeltaQuery, parseHistoryQuery, readHistoryDelta, readHistoryPage, readHistoryPrelude, readLaterResolutions } from '../../mission-history-page.js';
 import { MISSION_ORIGIN_FILTERS, isMissionOriginFilter } from '../../mission-origin.js';
@@ -652,6 +653,15 @@ export function registerRoutes(
   compactDeps: CompactDeps = defaultCompactDeps(),
   runFork: ForkRunner = forkMission,
 ): void {
+  // A mission token owned by the same person can otherwise read their other missions.
+  app.use('/api/missions', (req, res, next) => {
+    const missionId = req.auth?.missionId;
+    if (missionProjectMemory(missionId) && req.path.split('/')[1] !== missionId) {
+      res.status(403).json(apiError('mission_project_scope', 'This mission token can only access its own transcript'));
+      return;
+    }
+    next();
+  });
   /**
    * Technical stop of one agent or one project (`scope-stop.ts`). Explicit
    * authentication: an anonymous caller is refused even on the first-run open

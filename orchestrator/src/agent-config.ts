@@ -123,6 +123,8 @@ export type AgentConfig = {
    *   GLOBAL  – shared across all agents (~/.timon/memory/)
    */
   memory_scope?: 'NONE' | 'SESSION' | 'AGENT' | 'GLOBAL';
+  /** Keep memory for this shared agent within the project of its Kanban task. */
+  project_memory_isolation?: boolean;
   /**
    * Marker: this agent is ephemeral and will be destroyed at the end of its mission.
    * Its config + its system prompt live in `~/.timon/agents/_eph-<uuid>/`

@@ -303,6 +303,17 @@ const access = (policy: ReturnType<typeof resolveFence>, path: string) => {
   return write ? 'rw' : read ? (exec ? 'rx' : 'r') : 'none';
 };
 
+test('fence: a shared agent keeps the dispatch project and its own session memory', () => {
+  const policy = resolveFence(cfg(), fullTarget({ projectMemoryScope: 'alpha' }));
+  const agentDir = `${TH}/agents/timon.coder`;
+  assert.equal(access(policy, `${TH}/projects/alpha/memory/brief.md`), 'r');
+  assert.equal(access(policy, `${TH}/projects/app/memory/brief.md`), 'none');
+  assert.equal(access(policy, `${agentDir}/system-prompt.md`), 'r');
+  assert.equal(access(policy, `${agentDir}/memory/log.jsonl`), 'none');
+  assert.equal(access(policy, `${agentDir}/missions/other/memory/note.md`), 'none');
+  assert.equal(access(policy, `${agentDir}/missions/${MISSION}/memory/note.md`), 'rw');
+});
+
 test('fence: a read-only workspace keeps the working tree and its git directories readable only', () => {
   const writing = resolveFence(cfg(), fullTarget());
   const reading = resolveFence(cfg(), fullTarget({ workspace: 'ro' }));

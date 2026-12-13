@@ -308,6 +308,12 @@ The project's `AGENTS.md` and `CLAUDE.md`, when they exist in the working folder
 
 Select a row to read it. Items you can change carry an **editable** badge: **Edit** opens an editor and **Save** writes to the real source (the agent's file, its directives, the role, the memory rule or the skill), then the list is read again. Editing a role changes it for every agent that has it. Preamble, backend description and digest are written by Timon and cannot be edited.
 
+### Keep a shared coding agent's memory within the project
+
+If several Kanban projects share a coding agent, set `"project_memory_isolation": true` in its `config.json` and leave its working folder unset so the card supplies it. Use a local backend with an active filesystem fence. Each new Kanban mission remembers the project assigned at dispatch and uses that project's Timon memory and its own session memory when it resumes. A mission without a recorded project gets only its own Timon session memory. The agent's identity and skills remain shared.
+
+This scopes Timon's memory. Provider conversation files follow the backend's own storage policy.
+
 ### Removing or rewriting a memory rule
 
 A new mission normally picks up the agent's previous conversation, and that conversation still holds every rule the agent was given. So when you remove a memory rule (`timon memory rule rm`, the `memory_rule_rm` tool, or a plugin), or change its text, who it applies to, or switch it off, and when the memory curation rewords, replaces, merges or archives a rule on its own, every agent the rule could have reached starts a **fresh conversation** at its next mission: the agent itself for an agent rule, the agents of the project or the role, every agent for a global rule. The command, the tool and the injections widget name those agents. A conversation still open in a chat keeps its context until it ends; start a new one if the old rule must stop at once. Changing only a rule's tier or kind does not reset anything.

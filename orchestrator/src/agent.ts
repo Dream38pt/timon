@@ -44,6 +44,7 @@ import { buildGlobalDigest } from './global-digest.js';
 import { enqueueMissionReturn } from './mission-return.js';
 import { nameDelegatedMission } from './mission-title-delegated.js';
 import { moduleActive } from './kernel/module-state.js';
+import { missionProjectMemory, type ProjectMemoryScope } from './mission-project-memory.js';
 import { apiBaseUrl } from './api-url.js';
 import { bus, type AgentEventSnapshot } from './bus.js';
 import { redactDeep, redactText } from './secrets/redact.js';
@@ -1308,7 +1309,7 @@ export type MemoryInjection = {
 /** What the memory module puts in the prompt, before it is formatted. Shared
  *  by the spawn (`buildMemoryBlock`) and the read-only view of the injections,
  *  so the view can never drift from what the agent actually receives. */
-export function collectMemoryInjection(agentName: string, cfg: AgentConfig, missionText = ''): MemoryInjection {
+export function collectMemoryInjection(agentName: string, cfg: AgentConfig, missionText = '', projectMemory?: ProjectMemoryScope): MemoryInjection {
   const empty: MemoryInjection = { globalDigest: '', rules: [], pitfalls: [], slug: null, role: null };
   // The module first, the setting second. This code reads `dbApi` directly: the
   // `memory_*` tables belong to `@timon/db` and stay readable while the
@@ -1316,13 +1317,13 @@ export function collectMemoryInjection(agentName: string, cfg: AgentConfig, miss
   // rules for a module the user switched off.
   if (!moduleActive(MEMORY_MODULE_ID)) return empty;
   if (!settingBool('TIMON_MEMORY_INJECTION_ENABLED')) return empty;
-  const slug = cfg.project ?? projectFromCwd(cfg.cwd);
-  const role = cfg.role ?? null; // agent's trade → cross-cutting role rules
+  const slug = projectMemory ? projectMemory.project : cfg.project ?? projectFromCwd(cfg.cwd);
+  const role = projectMemory ? null : cfg.role ?? null; // agent's trade → cross-cutting role rules
   // Cross-project digest: gated on the FLAG (not on project==null) → works
   // for _main AND every project-less specialist agent. Placed first
   // (high-level context), assembled without an LLM.
   let globalDigest = '';
-  if (cfg.global_context) {
+  if (!projectMemory && cfg.global_context) {
     try { globalDigest = buildGlobalDigest(); } catch { /* best-effort */ }
   }
   const rules: MemoryRuleRow[] = [];
@@ -1352,10 +1353,10 @@ export function collectMemoryInjection(agentName: string, cfg: AgentConfig, miss
     // (≤5 per project today).
     const projectCore = slug ? dbApi.coreRulesForProject(slug) : [];
     const core = dbApi.searchRules(missionText, {
-      project: slug, agent: agentName, role, includeGlobal: true, tier: 'core', limit: CORE_CAP,
+      project: slug, agent: projectMemory ? null : agentName, role, includeGlobal: !projectMemory, tier: 'core', limit: CORE_CAP,
     });
     const normal = dbApi.searchRules(missionText, {
-      project: slug, agent: agentName, role, includeGlobal: true, tier: 'normal', limit: normalN,
+      project: slug, agent: projectMemory ? null : agentName, role, includeGlobal: !projectMemory, tier: 'normal', limit: normalN,
     });
     const seen = new Set<number>();
     const picked: MemoryRuleRow[] = [];
@@ -1721,6 +1722,7 @@ export function buildPromptSegments(
   missionText = '',
   forcedSkills: string[] = [],
   draft: PromptDraft = {},
+  projectMemory?: ProjectMemoryScope,
 ): PromptSegment[] {
   // `cfg.model` already carries the mission override (set above from
   // `model_override`), so this is the model that will actually run.
@@ -1747,7 +1749,7 @@ export function buildPromptSegments(
   // mode changed mid-mission reaches the preamble with the CLI's relaunch.
   const mode = resolvedPermissionModeFor(backend.name, cfg.permission_mode);
   const unguarded = runsUnguarded(mode);
-  const inj = collectMemoryInjection(agentName, cfg, missionText);
+  const inj = collectMemoryInjection(agentName, cfg, missionText, projectMemory);
   const memory = formatMemoryInjection(inj);
   const shownAs = readAgentDisplayName(cfg.display_name);
 
@@ -1811,8 +1813,9 @@ export function buildEffectivePrompt(
   backend: Backend,
   missionText = '',
   forcedSkills: string[] = [],
+  projectMemory?: ProjectMemoryScope,
 ): string {
-  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills).map((s) => s.text).join('');
+  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, projectMemory).map((s) => s.text).join('');
   if (settingBool('TIMON_LOG_SYSTEM_PROMPT')) {
     // 30k characters per spawn buried the daemon log's useful lines (TODO #343).
     // Masked here only: the file outlives the mission, the prompt itself goes out as written.
@@ -2301,6 +2304,7 @@ export function missionFenceTarget(input: {
   const instance = splitBackendInstance(input.backend);
   return {
     agent: input.agentName,
+    projectMemoryScope: missionProjectMemory(input.missionId)?.project,
     // Read again from the agent's config file: `cfg.cwd` may by now be a
     // task's worktree, and only the agent's own folder earns the shared
     // `workspace` exception of the fence.
@@ -2475,6 +2479,9 @@ async function spawnMissionProcess(
     interpreter,
     ...missionFenceTarget({ missionId, agentName, project, backend: backend.name, cwd: cwd ?? null, mcpServers: cfg.mcp_servers ?? [] }),
   });
+  if (missionProjectMemory(missionId) && launch.fence?.state !== 'fenced') {
+    throw new Error('Project memory isolation requires an active filesystem fence');
+  }
   // Vault slice computed HERE so the inject journal (§8 / §12.8) records the
   // identities without `missionEnv` writing to the database — that function
   // is called from tests that must not fill `secret_access`. inheritEnv
@@ -2837,10 +2844,14 @@ async function spawnTurn(args: {
     agent: agentName, missionId, mode: cfg.permission_mode, permissionModel: backend.permissionModel,
     allowed: cfg.allowed_tools, modeSource: missionRow?.permission_mode_override ? 'mission' : 'agent',
   });
-  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills);
+  const projectMemory = missionProjectMemory(missionId);
+  if (projectMemory && isRemoteBackend(cfg.backend)) {
+    throw new Error('Project memory isolation requires a local fenced backend');
+  }
+  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, projectMemory);
 
   // Resolve memory dir based on scope. Create it if needed.
-  const scope = cfg.memory_scope ?? 'NONE';
+  const scope = projectMemory ? 'SESSION' : cfg.memory_scope ?? 'NONE';
   let memoryDir: string | undefined;
   if (scope === 'SESSION') {
     memoryDir = missionMemoryDir(agentName, missionId);

@@ -1952,6 +1952,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
         // (`json_extract(source_meta, '$.routing')`), not only from the log.
         { channel: 'dispatcher', meta: {
           task_id: taskId,
+          ...(loadConfig(effectiveAgentName).project_memory_isolation ? { memory_project: task.project ?? null } : {}),
           ...(rerouted ? { routed_from: task.agent_name, routing: routing.source, routing_reason: routing.refusal ?? null } : {}),
         } },
         {
