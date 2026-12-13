@@ -499,7 +499,10 @@ Resources (anti-saturation guard for the machine):
 
 Third-party plugins (hot-loaded, no daemon restart):
   timon plugin list [--json]                 installed, version, enabled, refused
-  timon plugin add <spec> [--yes]            npm install (name, .tgz, .zip or dir)
+  timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]
+                                             npm install (name, .tgz, .zip or dir); --approve-spawn allows
+                                             it to start missions (never implied by --yes), on the
+                                             subscription of the only superadmin or of --approver's
   timon plugin remove <id>                   npm uninstall (data kept)
   timon plugin enable <id> | disable <id>    toggles in timon.config.json
   timon plugin check <dir> [--json] [--strict] [--deny <word>]…
@@ -1278,10 +1281,10 @@ usage: timon setup <avatar|soul|team --coder NAME --reviewer NAME|tim --name NAM
 usage: timon backup <enable|status> [--json]
 ```
 
-### timon plugin add spec [--yes]
+### timon plugin add spec [--yes] [--approve-spawn [--approver email]]
 
 ```text
-usage: timon plugin add <spec> [--yes]
+usage: timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]
 ```
 
 ### timon plugin remove id

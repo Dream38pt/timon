@@ -163,7 +163,11 @@
     },
     "plugin_spawn_requested": {
       "title": "Plugin `{pluginId}` wants to spawn missions",
-      "body": "It called `{via}`, which consumes this machine’s AI subscriptions. {unsigned, select, yes {It is not signed, so it is not approved automatically. } other {}}Add `{pluginId}` to `pluginPolicy.spawn.approved` in timon.config.json to allow it."
+      "body": "It called `{via}`, which uses this machine’s AI subscriptions. {unsigned, select, yes {The plugin is unsigned. } other {}}A superadmin can review the request in Plugins."
+    },
+    "plugin_mcp_attach_requested": {
+      "title": "Plugin `{pluginId}` wants to give agent `{agent}` the MCP server {server}",
+      "body": "The agent would load the tools of {host} at its next mission. A signed-in superadmin can review the request."
     },
     "plugin_spawn_quota": {
       "title": "Plugin `{pluginId}` hit its spawn quota",

@@ -127,6 +127,7 @@ import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHand
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
+import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, readOnlyBackendRefusal } from './read-only-mission.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -2698,6 +2699,10 @@ async function spawnTurn(args: {
   if (missionRow?.permission_mode_override) {
     cfg.permission_mode = missionRow.permission_mode_override;
   }
+  // A read-only mission (plugin API 31) writes nothing, whoever set a mode since:
+  // the agent, the mission row, a person. Read at every turn, like the conversion's mark.
+  const readOnlyMission = isReadOnlySource(missionRow?.source_meta);
+  if (readOnlyMission) cfg.permission_mode = READ_ONLY_PERMISSION_MODE;
   // SUBSCRIPTION ACCOUNT (TODO #52). Checked here, on every turn, because this
   // is where every launch path crosses: an account deleted, signed out or
   // taken away from the owner since the last turn stops the mission with its
@@ -2772,6 +2777,15 @@ async function spawnTurn(args: {
   const readOnlyTools = isConversionSource(missionRow?.source_meta);
   // No screen either: `providerMcpPlan` leaves the computer server out, so the preamble must not describe it.
   if (readOnlyTools) { cfg.mcp_servers = []; cfg.computer_use = false; }
+  // A read-only mission reaches no MCP server either: Timon's own tools write
+  // through the API, an agent's server or a connector could write anywhere.
+  // The tool that leaves Claude Code's plan mode is refused too: an approved plan would switch the
+  // session to a writing mode without a relaunch. A dialect that knows no such tool ignores the name.
+  if (readOnlyMission) {
+    cfg.mcp_servers = [];
+    cfg.computer_use = false;
+    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode'])];
+  }
   // Least-privilege for EXTERNAL claude.ai connectors (Gmail, Drive, a
   // notes connector…) on TASK missions. These connectors are enabled-by-default on
   // the claude CLI side and can ONLY be cut via excluded_mcp_servers; the
@@ -2784,22 +2798,25 @@ async function spawnTurn(args: {
   // TIMON_VAULT_MCP_SERVER. Opt-in per role: to give another connector to
   // the librarian/researcher, add its id to that role's mcp_servers. Gated on task_id: only task workers are restricted; the
   // orchestrator (wake/chat) keeps its config intact.
-  if (missionRow?.task_id || readOnlyTools) {
+  if (missionRow?.task_id || readOnlyTools || readOnlyMission) {
     const wanted = new Set(cfg.mcp_servers ?? []);
     // No always-on connector for a conversion either (TODO #471): a notes connector can write, and a
     // `bypassPermissions` or `auto` agent would let an injection read in the recording do it.
     const externalsToExclude = externalConnectorsToCut(listMcp(), {
-      wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools,
+      wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || readOnlyMission,
     });
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
-      console.log(`[spawn] ${missionRow?.task_id ? `task ${missionRow.task_id.slice(0, 8)}` : `conversion ${missionId.slice(0, 8)}`} (${agentName}): ${externalsToExclude.length} external connector(s) excluded [${externalsToExclude.join(', ')}]`);
+      const what = missionRow?.task_id ? `task ${missionRow.task_id.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
+      console.log(`[spawn] ${what} (${agentName}): ${externalsToExclude.length} external connector(s) excluded [${externalsToExclude.join(', ')}]`);
     }
   }
   // allowed_tools: agent config + each active skill's frontmatter +
   // per-spawn extras. This way a skill (e.g. timon-task) carries its own
   // permission prerequisites without duplicating them on every agent.
-  {
+  // A read-only mission keeps none: a pre-allowed write tool must not outlive the `plan` mode.
+  if (readOnlyMission) cfg.allowed_tools = [];
+  else {
     const grants = missionGrants(agentName, cfg, forcedSkills, missionRow?.extra_allowed_tools);
     if (grants.length) cfg.allowed_tools = [...new Set([...(cfg.allowed_tools ?? []), ...grants])];
   }
@@ -2811,6 +2828,9 @@ async function spawnTurn(args: {
   // launch without a shell and file writes does not run the conversion at all.
   const confinement = readOnlyTools ? conversionBackendRefusal(backend.name) : null;
   if (confinement) throw new Error(confinement);
+  // Same for a read-only mission: a backend that cannot keep it read-only does not run it at all.
+  const readOnlyRefusal = readOnlyMission ? readOnlyBackendRefusal(backend.name) : null;
+  if (readOnlyRefusal) throw new Error(readOnlyRefusal);
   // A pre-allow the CLI will drop must not fail in silence: an autonomous
   // mission would only show it as a denied card in the daemon log.
   reportInertShellPreallow({
@@ -2849,7 +2869,8 @@ async function spawnTurn(args: {
     ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
     ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
-    ...(backendCapabilities(backend.name).timonMcp ? {} : { timonMcp: false }),
+    // Nor a read-only mission: Timon's own tools write through the API.
+    ...(backendCapabilities(backend.name).timonMcp && !readOnlyMission ? {} : { timonMcp: false }),
     ...(readOnlyTools ? { readOnlyTools: true } : {}),
     ...(args.agentCommand ? { agentCommand: true } : {}),
   };
