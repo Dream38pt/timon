@@ -7596,12 +7596,14 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   if (type === 'assistant' || type === 'user') guardToolLoop(agent, type, payload);
   guardUsage(agent, noteSteps(agent.missionId, type, payload, settingNum('TIMON_MAX_STEPS_PER_TURN')));
   if (type === 'result') {
-    // Codex counts its session's tokens from the start, the others count the turn. The figures saved at
-    // the previous result stand in as the baseline of a Codex mission whose counts were lost to a restart.
-    const usage = (payload as { usage?: { input_tokens?: number; output_tokens?: number } } | null)?.usage;
+    // A result with `usage_scope: 'session'` counts its session's tokens from the start, the others count
+    // the turn. The figures saved at the previous result stand in as the baseline of such a mission whose
+    // counts were lost to a restart.
+    const result = payload as { usage?: { input_tokens?: number; output_tokens?: number }; usage_scope?: unknown } | null;
+    const usage = result?.usage;
     if (tokenBudget > 0 && usage) {
       guardUsage(agent, noteTokens(agent.missionId, usage, tokenBudget, {
-        cumulative: agent.backend.name === 'codex',
+        cumulative: result?.usage_scope === 'session',
         baseline: { input: priorTokensIn, output: priorTokensOut },
       }));
     }

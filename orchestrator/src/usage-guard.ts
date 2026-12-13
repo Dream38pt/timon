@@ -17,7 +17,8 @@
  * Tokens are summed as deltas. Codex reports `usage.input_tokens` and
  * `usage.output_tokens` cumulatively for its session; the other backends report
  * them for the turn. Adding Codex's figures as they come would count the first
- * turn once, the second twice, and so on.
+ * turn once, the second twice, and so on. A provider says so on its `result`
+ * with `usage_scope: 'session'`; the core never guesses it from the name.
  */
 
 /** Share of the ceiling at which the agent is warned. */
