@@ -31,7 +31,8 @@ const { getBackend } = await import('../backends/index.js');
 const { BUILTIN_DECLARATIONS } = await import('../backends/builtin-declarations.js');
 const { openLaunchSeal, closeLaunchSeal } = await import('../backends/launch-seal.js');
 
-const { spawnOverrideRefusal } = await import('../users/privileged-overrides.js');
+const { spawnOverrideRefusal, llmChoiceRefusal } = await import('../users/privileged-overrides.js');
+const { catalogListIsDiscovered } = await import('../backends/catalog.js');
 const { acpInitEvent } = await import('../backends/acp/events.js');
 const { ACP_AGENTS, ANTIGRAVITY_SIGN_IN, ANTIGRAVITY_SIGN_IN_SOCKETS_DENIED, antigravityKeychainEnv } = await import('../../official-providers/provider-acp/lib/agents.js');
 const literally = (text: string): RegExp => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -811,4 +812,13 @@ test('Hermes: Accept edits selects `accept_edits`, Bypass `dont_ask`, every othe
   // Timon's dontAsk refuses what was not pre-approved; Hermes' dont_ask allows edits: only Bypass reaches it.
   const toDontAsk = Object.entries(spec.sessionModes ?? {}).filter(([, id]) => id === 'dont_ask').map(([mode]) => mode);
   assert.deepEqual(toDontAsk, ['bypassPermissions']);
+});
+
+test('a model a discovered list lacks is accepted when well formed, refused when not (#140)', () => {
+  assert.equal(catalogListIsDiscovered('hermes'), true, 'an ACP agent\'s list is its own announcement, possibly partial');
+  assert.equal(catalogListIsDiscovered('no-such-backend'), false);
+  const relaxed = { relaxed: true, ceiling: null };
+  assert.equal(llmChoiceRefusal({ backend: 'hermes', model: 'provider/not-in-the-list' }, relaxed, 'fallback'), null);
+  assert.match(llmChoiceRefusal({ backend: 'hermes', model: 'two words' }, relaxed, 'fallback') ?? '', /not in the catalogue/);
+  assert.match(llmChoiceRefusal({ backend: 'hermes', model: `x${'a'.repeat(300)}` }, relaxed, 'fallback') ?? '', /not in the catalogue/);
 });
